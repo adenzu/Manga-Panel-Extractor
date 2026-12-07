@@ -1,6 +1,7 @@
-# Builds the executables for Windows, Linux and macOS with PyInstaller on every push to main.
-# The builds are uploaded as workflow artifacts (Actions tab -> run -> Artifacts).
-# Pushing a version tag (e.g. `git tag v2.1.0 && git push origin v2.1.0`) also publishes them as a GitHub release.
+# On every push to main: builds the Windows, Linux and macOS executables with PyInstaller,
+# smoke tests them and publishes them as a GitHub release tagged v<major>.<minor>.<YYYYMMDD>.
+# <major>.<minor> is read from the VERSION file, the date is the UTC build date.
+# Several pushes on the same day replace that day's release, so it always holds the latest build.
 #
 # The executables use the CPU build of PyTorch: a CUDA bundle is over 3 GB,
 # above GitHub's 2 GB limit per release file. Run from source for GPU support (see README).
@@ -10,7 +11,6 @@ name: Build executables
 on:
   push:
     branches: [ "main" ]
-    tags: [ "v*" ]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Compute version
+      id: version
+      run: |
+        base=$(tr -d '[:space:]' < VERSION)
+        if ! [[ "$base" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          echo "VERSION must contain <major>.<minor>, found '$base'"; exit 1
+        fi
+        tag="v${base}.$(date -u +%Y%m%d)"
+        echo "Version: $tag"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -80,8 +98,7 @@ jobs:
     - name: Package
       id: package
       run: |
-        if [ "${GITHUB_REF_TYPE}" = "tag" ]; then version="${GITHUB_REF_NAME}"; else version="${GITHUB_SHA::7}"; fi
-        name="MangaPanelExtractor-${version}-${{ matrix.platform }}"
+        name="MangaPanelExtractor-${{ needs.version.outputs.tag }}-${{ matrix.platform }}"
         cd dist
         if [ "$RUNNER_OS" = "Windows" ]; then
           7z a -tzip -mx=5 "../${name}.zip" MangaPanelExtractor > /dev/null
@@ -103,13 +120,17 @@ jobs:
       with:
         name: ${{ steps.package.outputs.name }}
         path: ${{ steps.package.outputs.file }}
-        retention-days: 30
+        retention-days: 7
         compression-level: 0
 
   release:
-    if: github.ref_type == 'tag'
-    needs: build
+    needs: [version, build]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
     - uses: actions/download-artifact@v4
       with:
@@ -117,7 +138,12 @@ jobs:
         merge-multiple: true
 
     - name: Publish GitHub release
-      uses: softprops/action-gh-release@v2
-      with:
-        files: release/*
-        generate_release_notes: true
+      run: |
+        ls -lh release
+        # Replace an earlier release of the same day
+        gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+        gh release create "$TAG" release/* \
+          --target "$GITHUB_SHA" \
+          --title "Manga Panel Extractor $TAG" \
+          --generate-notes \
+          --latest
