@@ -2,6 +2,7 @@
 # smoke tests them and publishes them as a GitHub release tagged v<major>.<minor>.<YYYYMMDD>.
 # <major>.<minor> is read from the VERSION file, the date is the UTC build date.
 # Several pushes on the same day replace that day's release, so it always holds the latest build.
+# Pushes that only change documentation (see paths-ignore) do not trigger a build.
 #
 # The executables use the CPU build of PyTorch: a CUDA bundle is over 3 GB,
 # above GitHub's 2 GB limit per release file. Run from source for GPU support (see README).
@@ -11,6 +12,13 @@ name: Build executables
 on:
   push:
     branches: [ "main" ]
+    # Documentation-only pushes do not rebuild, and so do not cancel a running build
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "reports/**"
+      - "LICENSE"
+      - ".github/FUNDING.yml"
   workflow_dispatch:
 
 permissions:

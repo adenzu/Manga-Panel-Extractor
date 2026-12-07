@@ -26,10 +26,9 @@ With an ONNX model, the website (`docs/`) can also run the AI method in the brow
 
 ## 3. Housekeeping
 
-- `INSIGHT.md` repeats `tests/data/test_performance/README.md` with image paths that no longer exist (`/test-in/...`). Remove it or merge it into the examples page.
-- `tests/data/test_performance/README.md` has no section for the AI method results in `output/ai`.
 - The website loads OpenCV.js 3.4 from `docs.opencv.org`. Pin a newer version, or host it in `docs/`.
 - The GUI only offers the AI method. Expose the classical method and its options (split joint panels, fallback) in the GUI as well.
+- The CLI has no option for the merge modes, although the GUI and the code support them.
 - macOS releases are not signed or notarized, so users have to bypass Gatekeeper on first launch.
 
 ## Decided against

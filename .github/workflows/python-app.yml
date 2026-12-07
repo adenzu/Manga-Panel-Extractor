@@ -6,8 +6,20 @@ name: Python application
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "reports/**"
+      - "LICENSE"
+      - ".github/FUNDING.yml"
   pull_request:
     branches: [ "main" ]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "reports/**"
+      - "LICENSE"
+      - ".github/FUNDING.yml"
 
 permissions:
   contents: read

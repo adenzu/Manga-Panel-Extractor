@@ -29,8 +29,9 @@ Runs the classical method in your browser, nothing is uploaded.
 
 1. Go to https://adenzu.github.io/Manga-Panel-Extractor/
 2. Select image files of the manga pages you want to extract panels of.
-3. Click `Start`. Click `Cancel` to cancel the extraction whenever you want.
-4. Click `Download` to download a zip file containing all the panels.
+3. Optionally check `Fallback` to apply a more aggressive method when the first one fails.
+4. Click `Start`. Click `Cancel` to cancel the extraction whenever you want.
+5. Click `Download` to download a zip file containing all the panels.
 
 - **Note:** Too many images at once may make your computer lag.
 
@@ -102,15 +103,17 @@ python main.py
 ### Project Structure
 
 ```
-main.py                  entry point: GUI without arguments, CLI otherwise
-app/cli/                 command line interface
-app/core/panel.py        classical and AI panel extraction
-app/core/model.py        YOLOv5 model loading (GPU/CPU)
-app/core/resources/      trained model checkpoint (best.pt)
-app/gui/                 PyQt6 GUI, .ui files are in app/gui/resources/ui
-docs/                    website (GitHub Pages)
-scripts/build.py         UI conversion and executable build
-tests/                   tests and sample pages
+main.py                       entry point: GUI without arguments, CLI otherwise
+VERSION                       major.minor version of the releases
+app/cli/                      command line interface
+app/core/panel.py             classical and AI panel extraction
+app/core/model.py             YOLOv5 model loading (GPU/CPU)
+app/core/resources/           trained model checkpoint (best.pt)
+app/gui/                      PyQt6 GUI, .ui files are in app/gui/resources/ui
+docs/                         website (GitHub Pages)
+scripts/build.py              UI conversion and executable build
+scripts/generate_examples.py  regenerates the examples page
+tests/                        tests, sample pages and example results
 ```
 
 ### Testing
@@ -135,6 +138,7 @@ This regenerates the `*_ui.py` files from the `.ui` files in `app/gui/resources/
 
 - Every push and pull request to `main` runs the linter and tests on Windows and Linux.
 - Every push to `main` builds the Windows, Linux and macOS executables, smoke tests them and publishes them as the latest [release](https://github.com/adenzu/Manga-Panel-Extractor/releases), tagged `v<major>.<minor>.<YYYYMMDD>`. `<major>.<minor>` comes from the [`VERSION`](VERSION) file, and several pushes on the same day replace that day's release.
+- Pushes that only change documentation (Markdown files, `docs/`, `reports/`) run neither workflow.
 
 Planned work is listed in the [backlog](BACKLOG.md).
 
