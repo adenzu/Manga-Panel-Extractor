@@ -47,7 +47,7 @@ class SplashScreenUI(Ui_SplashScreen):
         super().__init__()
         self.window = window
         self.setupUi(window)
-        self.window.setWindowIcon(QtGui.QIcon(resource_path("icon.ico")))
+        self.window.setWindowIcon(QtGui.QIcon(resource_path("app/gui/resources/icons/icon.ico")))
         self.window.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 

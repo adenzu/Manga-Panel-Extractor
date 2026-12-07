@@ -5,7 +5,12 @@ import numpy as np
 from tqdm import tqdm
 from typing import Callable
 from app.core.model import model
-from app.core.utils import load_images, load_image
+from app.core.utils import (
+    load_image,
+    get_file_names,
+    get_file_extension,
+    supported_types,
+)
 from app.core.image import (
     is_contour_rectangular,
     apply_adaptive_threshold,
@@ -448,11 +453,7 @@ def generate_panel_blocks_by_ai(
     grayscale_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     processed_image = preprocess_image(grayscale_image)
 
-    warnings.filterwarnings(
-        "ignore", category=FutureWarning
-    )  # Ignore 'FutureWarning: `torch.cuda.amp.autocast(args...)` is deprecated. Please use `torch.amp.autocast('cuda', args...)` instead.'
     results = model(processed_image)
-    warnings.filterwarnings("default", category=FutureWarning)
 
     bounding_boxes = []
     for detection in results.xyxy[
@@ -484,6 +485,35 @@ def generate_panel_blocks_by_ai(
     return panels
 
 
+def save_panels(panels: list[np.ndarray], output_dir: str, image_name: str) -> int:
+    """
+    Saves the panels of an image as `<name>_<index><ext>` into the output directory
+    and returns the number of saved panels
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    name, ext = os.path.splitext(os.path.basename(image_name))
+    for k, panel in enumerate(panels):
+        cv2.imwrite(os.path.join(output_dir, f"{name}_{k}{ext}"), panel)
+    return len(panels)
+
+
+def iterate_images(input_dir: str):
+    """
+    Lazily loads the supported images in the given directory one by one
+    """
+    image_names = [
+        name
+        for name in get_file_names(input_dir)
+        if get_file_extension(name).lower() in supported_types
+    ]
+    for image_name in tqdm(image_names):
+        image = load_image(input_dir, image_name)
+        if image.image is None:
+            warnings.warn(f"Could not read image: {image_name}")
+            continue
+        yield image
+
+
 def extract_panels_for_image(
     image_path: str,
     output_dir: str,
@@ -491,15 +521,14 @@ def extract_panels_for_image(
     split_joint_panels: bool = False,
     mode: str = OutputMode.BOUNDING,
     merge: str = MergeMode.NONE,
-) -> None:
+) -> int:
     """
-    Extracts panels for a single image
+    Extracts panels for a single image, returns the number of panels
     """
-    if not os.path.exists(image_path):
-        return
+    if not os.path.isfile(image_path):
+        return 0
     image_path = os.path.abspath(image_path)
-    image = load_image(os.path.dirname(image_path), image_path)
-    image_name, image_ext = os.path.splitext(image.image_name)
+    image = load_image(os.path.dirname(image_path), os.path.basename(image_path))
     panel_blocks = generate_panel_blocks(
         image.image,
         split_joint_panels=split_joint_panels,
@@ -507,9 +536,21 @@ def extract_panels_for_image(
         mode=mode,
         merge=merge,
     )
-    for k, panel in enumerate(tqdm(panel_blocks, total=len(panel_blocks))):
-        out_path = os.path.join(output_dir, f"{image_name}_{k}{image_ext}")
-        cv2.imwrite(out_path, panel)
+    return save_panels(panel_blocks, output_dir, image.image_name)
+
+
+def extract_panels_for_image_by_ai(
+    image_path: str, output_dir: str, merge: str = MergeMode.NONE
+) -> int:
+    """
+    Extracts panels for a single image using AI, returns the number of panels
+    """
+    if not os.path.isfile(image_path):
+        return 0
+    image_path = os.path.abspath(image_path)
+    image = load_image(os.path.dirname(image_path), os.path.basename(image_path))
+    panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge)
+    return save_panels(panel_blocks, output_dir, image.image_name)
 
 
 def extract_panels_for_images_in_folder(
@@ -522,15 +563,12 @@ def extract_panels_for_images_in_folder(
 ) -> tuple[int, int]:
     """
     Basically the main function of the program,
-    this is written with cli usage in mind
+    this is written with cli usage in mind.
+    Returns the number of processed images and extracted panels
     """
-    if not os.path.exists(output_dir):
-        return (0, 0)
-    files = os.listdir(input_dir)
-    num_files = len(files)
+    num_files = 0
     num_panels = 0
-    for _, image in enumerate(tqdm(load_images(input_dir), total=num_files)):
-        image_name, image_ext = os.path.splitext(image.image_name)
+    for image in iterate_images(input_dir):
         panel_blocks = generate_panel_blocks(
             image.image,
             fallback=fallback,
@@ -538,30 +576,22 @@ def extract_panels_for_images_in_folder(
             mode=mode,
             merge=merge,
         )
-        for j, panel in enumerate(panel_blocks):
-            out_path = os.path.join(output_dir, f"{image_name}_{j}{image_ext}")
-            cv2.imwrite(out_path, panel)
-        num_panels += len(panel_blocks)
+        num_panels += save_panels(panel_blocks, output_dir, image.image_name)
+        num_files += 1
     return (num_files, num_panels)
 
 
 def extract_panels_for_images_in_folder_by_ai(
-    input_dir: str, output_dir: str
+    input_dir: str, output_dir: str, merge: str = MergeMode.NONE
 ) -> tuple[int, int]:
     """
-    Basically the main function of the program,
-    this is written with cli usage in mind
+    Same as extract_panels_for_images_in_folder but uses AI.
+    Returns the number of processed images and extracted panels
     """
-    if not os.path.exists(output_dir):
-        return (0, 0)
-    files = os.listdir(input_dir)
-    num_files = len(files)
+    num_files = 0
     num_panels = 0
-    for _, image in enumerate(tqdm(load_images(input_dir), total=num_files)):
-        image_name, image_ext = os.path.splitext(image.image_name)
-        panel_blocks = generate_panel_blocks_by_ai(image.image)
-        for j, panel in enumerate(panel_blocks):
-            out_path = os.path.join(output_dir, f"{image_name}_{j}{image_ext}")
-            cv2.imwrite(out_path, panel)
-        num_panels += len(panel_blocks)
+    for image in iterate_images(input_dir):
+        panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge)
+        num_panels += save_panels(panel_blocks, output_dir, image.image_name)
+        num_files += 1
     return (num_files, num_panels)

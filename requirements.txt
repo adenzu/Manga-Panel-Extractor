@@ -1,13 +1,16 @@
-numpy
-opencv-contrib-python
-opencv_python_headless
-PyQt6
-PyQt6_sip
-pyqt6-tools
-argparse
-dataclasses
-tqdm
+# Install PyTorch BEFORE this file, otherwise pip installs the CPU-only build on Windows:
+#   NVIDIA GPU: pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+#   CPU only:   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# See README.md for details.
 torch
-torchvision 
-torchaudio
-yolov5
+torchvision
+yolov5==7.0.14
+# yolov5 imports pkg_resources, which was removed in setuptools 82
+setuptools<82
+numpy
+# contrib is needed for cv2.ximgproc (split joint panels); headless avoids Qt plugin clashes with PyQt6.
+# yolov5 also pulls opencv-python, which shares the cv2 folder; if cv2.ximgproc goes missing run:
+#   pip install --force-reinstall --no-deps opencv-contrib-python-headless
+opencv-contrib-python-headless
+PyQt6
+tqdm

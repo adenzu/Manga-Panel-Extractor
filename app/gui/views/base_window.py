@@ -39,7 +39,7 @@ class ExtractionThread(QThread):
 
     def run(self):
         files = os.listdir(self.input_dir)
-        files = list(filter(lambda x: os.path.splitext(x)[1] in supported_types, files))
+        files = list(filter(lambda x: os.path.splitext(x)[1].lower() in supported_types, files))
 
         total_files = len(files)
 
@@ -61,7 +61,8 @@ class ExtractionThread(QThread):
                 if not os.path.exists(output_folder):
                     os.makedirs(output_folder)
             image = load_image(self.input_dir, file)
-            extract(image, output_folder)
+            if image.image is not None:  # skip unreadable or corrupt files
+                extract(image, output_folder)
             self.progress_update.emit(i + 1, total_files)
 
         self.process_finished.emit()
@@ -84,7 +85,7 @@ class MainWindowUI(Ui_MainWindow):
         self.start_button.clicked.connect(self.start_extracting)
         self.cancel_button.clicked.connect(self.cancel_extraction)
 
-        self.window.setWindowIcon(QtGui.QIcon(resource_path("icon.ico")))
+        self.window.setWindowIcon(QtGui.QIcon(resource_path("app/gui/resources/icons/icon.ico")))
 
     def open_input_directory_dialog(self):
         # Open directory selection dialog
@@ -95,7 +96,7 @@ class MainWindowUI(Ui_MainWindow):
         file_names = get_file_names(directory)
         number_of_images = len(
             list(
-                filter(lambda x: os.path.splitext(x)[1] in supported_types, file_names)
+                filter(lambda x: os.path.splitext(x)[1].lower() in supported_types, file_names)
             )
         )
 

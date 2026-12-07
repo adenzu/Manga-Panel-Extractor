@@ -1,50 +1,92 @@
-from app.core.utils import execute_with_unix_path
+import os
+import sys
+import warnings
+import threading
+from contextlib import contextmanager
+
+from app.core.utils import execute_with_unix_path, resource_path
+
+MODEL_PATH = "app/core/resources/best.pt"
+
+
+@contextmanager
+def _trusted_torch_load():
+    """
+    PyTorch 2.6 changed the default of `torch.load(weights_only=...)` to True, which
+    refuses to unpickle YOLOv5 checkpoints. The checkpoint is shipped with this
+    project, so it is trusted and loaded with weights_only=False while loading the model.
+    """
+    import torch
+
+    original_load = torch.load
+
+    def load(*args, **kwargs):
+        kwargs.setdefault("weights_only", False)
+        return original_load(*args, **kwargs)
+
+    torch.load = load
+    try:
+        yield
+    finally:
+        torch.load = original_load
 
 
 class Model:
+    """
+    Lazily loaded YOLOv5 panel detection model.
+    Runs on the first CUDA GPU when one is available, otherwise on the CPU.
+    """
+
     def __init__(self):
         self.model = None
-        self.imported = False
+        self.device = None
+        self._lock = threading.Lock()
+
+    @property
+    def loaded(self) -> bool:
+        return self.model is not None
 
     def load(self):
-        if self.model is None:
-            self.__load()
+        with self._lock:
+            if self.model is None:
+                self.__load()
 
     def __load(self):
-        if not self.imported:
-            self.imported = True
-            import torch
-            import sys
-            import os
-            from app.core.utils import resource_path
+        import torch
+        import yolov5
 
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-        if device == "cpu":
-            print(
-                f"The YOLOv5 model will be run on {device}. If you think it should be able to run on cuda, reach out to the developer."
-            )
-
-        # Redirect sys.stderr to a file or a valid stream
+        # In windowed PyInstaller builds there is no stderr, which breaks some loggers
         if sys.stderr is None:
             sys.stderr = open(os.devnull, "w")
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, "w")
 
-        # If load is called directly it throws some error that is fixed by execute_with_unix_path
-        # I do not remember why, ChatGPT solved it
-        self.model = execute_with_unix_path(
-            lambda: (
-                torch.hub.load(
-                    "ultralytics/yolov5",
-                    "custom",
-                    path=resource_path("app/core/resources/best.pt"),
-                ).to(device)
+        self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+
+        if self.device.type == "cpu":
+            reason = (
+                "the installed PyTorch build has no CUDA support"
+                if torch.version.cuda is None
+                else "no CUDA capable GPU was found"
             )
-        )
+            print(f"The YOLOv5 model will run on the CPU because {reason}.")
+        else:
+            print(
+                f"The YOLOv5 model will run on {torch.cuda.get_device_name(self.device)}."
+            )
+
+        with _trusted_torch_load(), warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)
+            self.model = execute_with_unix_path(
+                lambda: yolov5.load(resource_path(MODEL_PATH), device=str(self.device))
+            )
 
     def __call__(self, *args, **kwargs):
-        if self.model is None:
-            self.__load()
-        return self.model(*args, **kwargs)
+        self.load()
+        with warnings.catch_warnings():
+            # 'torch.cuda.amp.autocast(args...)' is deprecated, raised inside yolov5
+            warnings.simplefilter("ignore", FutureWarning)
+            return self.model(*args, **kwargs)
 
 
 model = Model()

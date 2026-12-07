@@ -7,17 +7,6 @@ from dataclasses import dataclass
 from typing import Callable
 
 
-build_paths = dict(
-    [
-        (os.path.normpath(path_pairs[0]), os.path.normpath(path_pairs[1]))
-        for path_pairs in [
-            ("app/gui/resources/icons/icon.ico", "icon.ico"),
-            ("app/core/resources/best.pt", "models/best.pt"),
-        ]
-    ]
-)
-
-
 supported_types = [
     ".bmp",
     ".dib",
@@ -49,12 +38,16 @@ class ImageWithFilename:
     image_name: str
 
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def resource_path(relative_path: str) -> str:
-    relative_path = os.path.normpath(relative_path)
-    if hasattr(sys, "_MEIPASS"):
-        return build_paths[relative_path]
-    else:
-        return relative_path
+    """
+    Returns the absolute path of a resource given relative to the project root,
+    both when running from source and from a PyInstaller bundle
+    """
+    base_path = getattr(sys, "_MEIPASS", PROJECT_ROOT)
+    return os.path.join(base_path, os.path.normpath(relative_path))
 
 
 def get_file_extension(file_path: str) -> str:
@@ -95,9 +88,16 @@ def get_file_names(directory_path: str) -> list[str]:
 
 
 def execute_with_unix_path(function: Callable):
-    result = None
+    """
+    Runs the given function while PosixPath is aliased to WindowsPath.
+    The model checkpoint was pickled on Linux and contains PosixPath objects,
+    which cannot be instantiated on Windows.
+    """
+    if os.name != "nt":
+        return function()
     temp = pathlib.PosixPath
     pathlib.PosixPath = pathlib.WindowsPath
-    result = function()
-    pathlib.PosixPath = temp
-    return result
+    try:
+        return function()
+    finally:
+        pathlib.PosixPath = temp
