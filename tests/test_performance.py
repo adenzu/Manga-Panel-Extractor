@@ -13,8 +13,8 @@ def run_ai_performance_tests() -> None:
         script_dir = os.path.dirname(__file__)
         return os.path.join(script_dir, path)
 
-    test_input_dir = get_right_path("data\\test_performance\\input")
-    test_output_dir = get_right_path("data\\test_performance\\output\\ai")
+    test_input_dir = get_right_path(os.path.join("data", "test_performance", "input"))
+    test_output_dir = get_right_path(os.path.join("data", "test_performance", "output", "ai"))
 
     print("Loading the AI model in prior to tests.")
     model.load()
