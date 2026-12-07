@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec of Manga Panel Extractor, build with: python scripts/build.py
 # Resources keep their source layout inside the bundle, see app.core.utils.resource_path
+import sys
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
@@ -48,3 +49,11 @@ coll = COLLECT(
     upx=False,
     name="MangaPanelExtractor",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="MangaPanelExtractor.app",
+        icon="app/gui/resources/icons/icon.ico",
+        bundle_identifier="io.github.adenzu.mangapanelextractor",
+    )

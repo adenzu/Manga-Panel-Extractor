@@ -5,10 +5,18 @@ Without arguments the GUI is started, otherwise the arguments are handled by the
 Run `python main.py --help` to see the CLI options.
 """
 
+import os
 import sys
 
 
 def main() -> int:
+    # Windowed executables have no console, so stdout/stderr are None and any
+    # print or progress bar would crash
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+
     if len(sys.argv) == 1:
         from app.gui.main import start_gui
 

@@ -106,6 +106,8 @@ python scripts/build.py            # or scripts\compile.bat on Windows
 
 This regenerates the `*_ui.py` files from the `.ui` files in `app/gui/resources/ui` and builds the executable into `dist/MangaPanelExtractor` using `main.spec`. Use `python scripts/build.py --ui-only` to only regenerate the UI files after editing them in Qt Designer. The executable uses whichever PyTorch build (CUDA or CPU) is installed in the building environment.
 
+Every push to `main` also builds the Windows, Linux and macOS executables on GitHub Actions; download them from the run's **Artifacts** section in the [Actions tab](https://github.com/adenzu/Manga-Panel-Extractor/actions/workflows/build.yml). Pushing a version tag (`git tag v2.1.0 && git push origin v2.1.0`) also publishes them as a [release](https://github.com/adenzu/Manga-Panel-Extractor/releases). These builds use the CPU version of PyTorch, because a CUDA build exceeds GitHub's 2 GB file limit; run from source to use an NVIDIA GPU.
+
 ## Program Explanation and Examples
 
 See explanation and examples [here](tests/data/test_performance/README.md).
