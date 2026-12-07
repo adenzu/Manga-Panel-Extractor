@@ -13,6 +13,9 @@ datas = [
 datas += collect_data_files("yolov5", include_py_files=True)
 
 hiddenimports = collect_submodules("yolov5")
+# torchvision >= 0.29 renamed its native extensions to _C_stable and image_stable, which the
+# PyInstaller hooks do not know yet: without them torchvision::nms is missing and AI mode crashes
+hiddenimports += ["torchvision._C_stable", "torchvision.image_stable"]
 
 a = Analysis(
     ["main.py"],
