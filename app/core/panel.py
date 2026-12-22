@@ -40,6 +40,125 @@ class MergeMode:
         return [MergeMode.NONE, MergeMode.VERTICAL, MergeMode.HORIZONTAL][index]
 
 
+def _find_best_cut(
+    intervals: list[tuple[int, int]], min_overlap_ratio: float = 0.15
+) -> int | None:
+    """
+    Finds a split coordinate along a 1D axis (Y or X) that separates intervals into two
+    non-empty sets with zero (or minimal) box crossings.
+    """
+    if len(intervals) < 2:
+        return None
+
+    # Candidate cut points at every interval start and end
+    candidates = sorted({pt for start, end in intervals for pt in (start, end)})
+    best_cut = None
+    best_score = None
+
+    for cut in candidates:
+        before = 0
+        after = 0
+        crossings = 0
+        for start, end in intervals:
+            length = max(end - start, 1)
+            if end <= cut:
+                before += 1
+            elif start >= cut:
+                after += 1
+            else:
+                # Box crosses `cut`; allow minor overlap (e.g., protruding speech bubble)
+                overlap_before = cut - start
+                overlap_after = end - cut
+                if min(overlap_before, overlap_after) / length <= min_overlap_ratio:
+                    if overlap_before >= overlap_after:
+                        before += 1
+                    else:
+                        after += 1
+                else:
+                    crossings += 1
+
+        if before > 0 and after > 0 and crossings == 0:
+            # Prefer balanced cuts or earliest clean gutter
+            score = abs(before - after)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_cut = cut
+
+    return best_cut
+
+
+def _xy_cut_sort(
+    indexed_boxes: list[tuple[int, int, int, int, int]],
+    rtl: bool = True,
+) -> list[tuple[int, int, int, int, int]]:
+    """
+    Recursively orders bounding boxes `(x, y, w, h, idx)` into manga reading order
+    using Recursive XY-Cut (horizontal row cuts first, then vertical column cuts).
+    """
+    if len(indexed_boxes) <= 1:
+        return indexed_boxes
+
+    # 1. Try horizontal cut (Top -> Bottom)
+    y_intervals = [(b[1], b[1] + b[3]) for b in indexed_boxes]
+    y_cut = _find_best_cut(y_intervals)
+    if y_cut is not None:
+        top = [b for b in indexed_boxes if (b[1] + b[3] / 2) < y_cut]
+        bottom = [b for b in indexed_boxes if (b[1] + b[3] / 2) >= y_cut]
+        if top and bottom:
+            return _xy_cut_sort(top, rtl=rtl) + _xy_cut_sort(bottom, rtl=rtl)
+
+    # 2. Try vertical cut (Right -> Left for RTL, Left -> Right for LTR)
+    x_intervals = [(b[0], b[0] + b[2]) for b in indexed_boxes]
+    x_cut = _find_best_cut(x_intervals)
+    if x_cut is not None:
+        left = [b for b in indexed_boxes if (b[0] + b[2] / 2) < x_cut]
+        right = [b for b in indexed_boxes if (b[0] + b[2] / 2) >= x_cut]
+        if left and right:
+            if rtl:
+                return _xy_cut_sort(right, rtl=rtl) + _xy_cut_sort(left, rtl=rtl)
+            return _xy_cut_sort(left, rtl=rtl) + _xy_cut_sort(right, rtl=rtl)
+
+    # 3. Fallback for heavily overlapping/diagonal panels: top-to-bottom, then RTL/LTR
+    return sorted(
+        indexed_boxes,
+        key=lambda b: (b[1], -(b[0] + b[2]) if rtl else b[0]),
+    )
+
+
+def sort_bounding_boxes(
+    bounding_boxes: list[tuple[int, int, int, int]],
+    rtl: bool = True,
+) -> list[tuple[int, int, int, int]]:
+    """
+    Sorts bounding boxes into manga reading order (RTL or LTR).
+    """
+    if not bounding_boxes:
+        return bounding_boxes
+
+    indexed = [(x, y, w, h, i) for i, (x, y, w, h) in enumerate(bounding_boxes)]
+    ordered = _xy_cut_sort(indexed, rtl=rtl)
+    return [bounding_boxes[item[4]] for item in ordered]
+
+
+def sort_contours(
+    contours: list[np.ndarray],
+    rtl: bool = True,
+) -> list[np.ndarray]:
+    """
+    Sorts contours into manga reading order (RTL or LTR).
+    """
+    if not contours:
+        return contours
+
+    indexed = [
+        (x, y, w, h, i)
+        for i, c in enumerate(contours)
+        for x, y, w, h in [cv2.boundingRect(c)]
+    ]
+    ordered = _xy_cut_sort(indexed, rtl=rtl)
+    return [contours[item[4]] for item in ordered]
+
+
 def get_background_intensity_range(
     grayscale_image: np.ndarray, min_range: int = 1
 ) -> tuple[int, int]:
@@ -122,13 +241,13 @@ def extract_panels(
     Extracts panels from the image using the given contours corresponding to the panels
 
     Parameters:
-    - image: The image to extract the panels from
-    - panel_contours: The contours corresponding to the panels
-    - accept_page_as_panel: Whether to accept the whole page as a panel
-    - mode: The mode to use for extraction
-        - 'masked': Extracts the panels by cuting out only the inside of the contours
-        - 'bounding': Extracts the panels by using the bounding boxes of the contours
-    - fill_in_color: The color to fill in the background of the panel images
+- image: The image to extract the panels from
+- panel_contours: The contours corresponding to the panels
+- accept_page_as_panel: Whether to accept the whole page as a panel
+- mode: The mode to use for extraction
+  - 'masked': Extracts the panels by cuting out only the inside of the contours
+  - 'bounding': Extracts the panels by using the bounding boxes of the contours
+- fill_in_color: The color to fill in the background of the panel images
     """
     height, width = image.shape[:2]
 
@@ -340,6 +459,7 @@ def threshold_extraction(
             contours,
         )
     )
+    contours = sort_contours(contours, rtl=True)
     panels = extract_panels(image, contours, False, mode=mode)
 
     return panels
@@ -377,9 +497,9 @@ def get_fallback_panels(
     Checks if the fallback is needed and returns the appropriate panels
 
     Parameters:
-    - mode: The mode to use for extraction
-        - 'masked': Extracts the panels by cuting out only the inside of the contours
-        - 'bounding': Extracts the panels by using the bounding boxes of the contours
+- mode: The mode to use for extraction
+  - 'masked': Extracts the panels by cuting out only the inside of the contours
+  - 'bounding': Extracts the panels by using the bounding boxes of the contours
     """
     if fallback and len(panels) < 2:
         tmp = threshold_extraction(image, grayscale_image, mode=mode)
@@ -396,14 +516,15 @@ def generate_panel_blocks(
     fallback: bool = True,
     mode: str = OutputMode.BOUNDING,
     merge: str = MergeMode.NONE,
+    rtl: bool = True,
 ) -> list[np.ndarray]:
     """
     Generates the separate panel images from the base image
 
     Parameters:
-    - mode: The mode to use for extraction
-        - 'masked': Extracts the panels by cuting out only the inside of the contours
-        - 'bounding': Extracts the panels by using the bounding boxes of the contours
+- mode: The mode to use for extraction
+  - 'masked': Extracts the panels by cuting out only the inside of the contours
+  - 'bounding': Extracts the panels by using the bounding boxes of the contours
     """
 
     grayscale_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -421,6 +542,7 @@ def generate_panel_blocks(
             contours,
         )
     )
+    contours = sort_contours(contours, rtl=rtl)
 
     def get_panels(contours):
         panels = extract_panels(image, contours, mode=mode)
@@ -445,7 +567,7 @@ def generate_panel_blocks(
 
 
 def generate_panel_blocks_by_ai(
-    image: np.ndarray, merge: str = MergeMode.NONE
+    image: np.ndarray, merge: str = MergeMode.NONE, rtl: bool = True
 ) -> list[np.ndarray]:
     """
     Generates the separate panel images from the base image using AI with merge
@@ -462,6 +584,8 @@ def generate_panel_blocks_by_ai(
         x1, y1, x2, y2, conf, cls = detection.tolist()  # Convert to Python list
         x1, y1, x2, y2 = map(int, [x1, y1, x2, y2])
         bounding_boxes.append((x1, y1, x2 - x1, y2 - y1))
+
+    bounding_boxes = sort_bounding_boxes(bounding_boxes, rtl=rtl)
 
     def get_panels(bounding_boxes):
         panels = []
@@ -521,6 +645,7 @@ def extract_panels_for_image(
     split_joint_panels: bool = False,
     mode: str = OutputMode.BOUNDING,
     merge: str = MergeMode.NONE,
+    rtl: bool = True,
 ) -> int:
     """
     Extracts panels for a single image, returns the number of panels
@@ -535,12 +660,13 @@ def extract_panels_for_image(
         fallback=fallback,
         mode=mode,
         merge=merge,
+        rtl=rtl,
     )
     return save_panels(panel_blocks, output_dir, image.image_name)
 
 
 def extract_panels_for_image_by_ai(
-    image_path: str, output_dir: str, merge: str = MergeMode.NONE
+    image_path: str, output_dir: str, merge: str = MergeMode.NONE, rtl: bool = True
 ) -> int:
     """
     Extracts panels for a single image using AI, returns the number of panels
@@ -549,7 +675,7 @@ def extract_panels_for_image_by_ai(
         return 0
     image_path = os.path.abspath(image_path)
     image = load_image(os.path.dirname(image_path), os.path.basename(image_path))
-    panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge)
+    panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge, rtl=rtl)
     return save_panels(panel_blocks, output_dir, image.image_name)
 
 
@@ -560,6 +686,7 @@ def extract_panels_for_images_in_folder(
     split_joint_panels: bool = False,
     mode: str = OutputMode.BOUNDING,
     merge: str = MergeMode.NONE,
+    rtl: bool = True,
 ) -> tuple[int, int]:
     """
     Basically the main function of the program,
@@ -575,6 +702,7 @@ def extract_panels_for_images_in_folder(
             split_joint_panels=split_joint_panels,
             mode=mode,
             merge=merge,
+            rtl=rtl,
         )
         num_panels += save_panels(panel_blocks, output_dir, image.image_name)
         num_files += 1
@@ -582,7 +710,7 @@ def extract_panels_for_images_in_folder(
 
 
 def extract_panels_for_images_in_folder_by_ai(
-    input_dir: str, output_dir: str, merge: str = MergeMode.NONE
+    input_dir: str, output_dir: str, merge: str = MergeMode.NONE, rtl: bool = True
 ) -> tuple[int, int]:
     """
     Same as extract_panels_for_images_in_folder but uses AI.
@@ -591,7 +719,7 @@ def extract_panels_for_images_in_folder_by_ai(
     num_files = 0
     num_panels = 0
     for image in iterate_images(input_dir):
-        panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge)
+        panel_blocks = generate_panel_blocks_by_ai(image.image, merge=merge, rtl=rtl)
         num_panels += save_panels(panel_blocks, output_dir, image.image_name)
         num_files += 1
     return (num_files, num_panels)
